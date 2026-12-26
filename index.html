@@ -1,0 +1,54 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mi cine</title>
+<style>
+body{margin:0;background:#1a1020;color:#f6efe6;font:16px system-ui,sans-serif;padding:14px 14px 40px}
+h1{margin:0 0 12px;color:#ffc857}
+button,input,select,.b{font:inherit;padding:10px 12px;border-radius:8px;border:1px solid #6b5478;background:#2c1c36;color:inherit;margin:0 4px 8px 0;text-decoration:none;display:inline-block}
+.on{background:#ffc857;color:#1a1020;border-color:#ffc857}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px}
+.card img,.card .ph{width:100%;aspect-ratio:16/10;object-fit:cover;background:#2c1c36;border-radius:8px;display:grid;place-items:center;font-size:2rem}
+.card p{margin:6px 0;overflow-wrap:anywhere}.card button{padding:6px 10px}
+dialog{width:100%;max-width:800px;padding:8px;background:#000;color:#fff;border:0}video{width:100%;max-height:75vh}
+</style></head><body>
+<h1>🎬 Mi cine</h1>
+<div id="tabs"><button data-t="peli" class="on">Películas</button><button data-t="serie">Series</button><button data-t="lista">Mi lista</button></div>
+<label class="b on">＋ Guardar video<input id="file" type="file" accept="video/*" multiple hidden></label>
+<a class="b" href="https://archive.org/details/feature_films" target="_blank" rel="noopener">Buscar cine libre</a>
+<p id="msg" role="status"></p><div id="grid"></div>
+<dialog id="dlg"><button id="close">✕ Cerrar</button><video id="v" controls playsinline></video></dialog>
+<script>
+const $=i=>document.getElementById(i);let db,tab='peli',cur=null,url='';
+const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const store=(n,m='readonly')=>db.transaction(n,m).objectStore(n);
+function thumb(f){return new Promise(ok=>{const v=document.createElement('video'),u=URL.createObjectURL(f),end=x=>{URL.revokeObjectURL(u);ok(x)};v.muted=true;v.preload='auto';
+ v.onloadeddata=()=>v.currentTime=Math.min(5,v.duration/3||0);
+ v.onseeked=()=>{const c=document.createElement('canvas');c.width=320;c.height=200;c.getContext('2d').drawImage(v,0,0,320,200);end(c.toDataURL('image/jpeg',.6))};
+ v.onerror=()=>end('');setTimeout(()=>end(''),5000);v.src=u})}
+$('file').onchange=async e=>{const tipo=tab=='serie'?'serie':'peli';
+ for(const f of [...e.target.files]){const nombre=prompt(tipo=='serie'?'Serie y capítulo':'Nombre de la película',f.name.replace(/\.[^.]+$/,''));if(nombre===null)continue;
+  $('msg').textContent='Guardando '+nombre+'…';
+  try{const img=await thumb(f);const t=db.transaction(['info','videos'],'readwrite');const id=Date.now();
+   t.objectStore('info').put({id,nombre:nombre||f.name,tipo,img,lista:false,pos:0});t.objectStore('videos').put(f,id);
+   await new Promise((ok,no)=>{t.oncomplete=ok;t.onabort=()=>no(t.error)});$('msg').textContent='Guardado.'}
+  catch(x){$('msg').textContent='No se pudo guardar. Revisá el espacio libre del celular.'}}
+ e.target.value='';draw()};
+async function draw(){const all=await req(store('info').getAll());
+ const list=all.filter(x=>tab=='lista'?x.lista:x.tipo==tab).sort((a,b)=>a.nombre.localeCompare(b.nombre,'es',{numeric:true}));
+ $('grid').textContent=list.length?'':'Todavía no hay nada acá.';
+ for(const x of list){const d=document.createElement('div');d.className='card';
+  const img=document.createElement(x.img?'img':'div');if(x.img){img.src=x.img;img.alt=''}else{img.className='ph';img.textContent='🎞️'}
+  const p=document.createElement('p');p.textContent=x.nombre;
+  const btn=(t,fn)=>{const b=document.createElement('button');b.textContent=t;b.onclick=fn;return b};
+  d.append(img,p,btn(x.pos>5?'▶ Seguir':'▶ Ver',()=>play(x)),
+   btn(x.lista?'★':'☆',async()=>{x.lista=!x.lista;await req(store('info','readwrite').put(x));draw()}),
+   btn('🗑',async()=>{if(!confirm('¿Borrar '+x.nombre+'?'))return;await req(store('info','readwrite').delete(x.id));await req(store('videos','readwrite').delete(x.id));draw()}));
+  $('grid').append(d)}}
+async function play(x){const f=await req(store('videos').get(x.id));cur=x;url=URL.createObjectURL(f);const v=$('v');
+ v.onloadedmetadata=()=>{if(x.pos<v.duration-10)v.currentTime=x.pos};
+ v.onerror=()=>{if(url)alert('Este formato no se puede reproducir. Probá con un MP4.')};v.src=url;$('dlg').showModal();v.play().catch(()=>{})}
+$('close').onclick=()=>$('dlg').close();
+$('dlg').onclose=async()=>{const v=$('v');v.pause();cur.pos=v.currentTime;URL.revokeObjectURL(url);url='';v.removeAttribute('src');v.load();await req(store('info','readwrite').put(cur));draw()};
+$('tabs').onclick=e=>{const t=e.target.dataset.t;if(!t)return;tab=t;for(const b of $('tabs').children)b.className=b==e.target?'on':'';draw()};
+const o=indexedDB.open('cine',1);o.onupgradeneeded=()=>{o.result.createObjectStore('info',{keyPath:'id'});o.result.createObjectStore('videos')};
+o.onsuccess=()=>{db=o.result;draw();navigator.storage?.persist?.()};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
